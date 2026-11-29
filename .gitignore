@@ -136,6 +136,7 @@ FodyWeavers.xsd
 .env
 .idea/
 *.env
+appsettings.json
 *.db
 *.db-shm
 *.db-wal

@@ -17,7 +17,16 @@ Inspired by [erraineon/Beef](https://github.com/erraineon/Beef). Discord bot to 
 
 ## ▶️ Run
 
-To run locally, use the below command. For production, see the Docker instructions under Deploy.
+Generate a configuration template from the compiled options types, then copy it to the bot's working directory:
+
+```bash
+bash script/export-options.sh
+cp appsettings.sample.json src/FurBot/appsettings.json
+```
+
+Fill in the credentials in `src/FurBot/appsettings.json` before running.
+
+Prior versions required environment variables for configuration. These are still supported and take precedence over JSON configuration, but are not recommended because changes require an app restart to take effect. Use double underscores for nested keys, such as `Discord__Token` or `Gelbooru__Queries__123456789012345678`.
 
 ```bash
 cd src/FurBot && dotnet run 
@@ -39,14 +48,12 @@ No benchmarks yet!
 
 ## 🛳️ Deploy
 
-Create a `.env` file in the repository root with one `KEY=value` per line. Use double underscores (`__`) for nested configuration keys.
-
-Run `bash script/export-options.sh` to build all projects and generate `sample.env` from the compiled options types. It includes type comments and property defaults; empty collections get an example entry at index `0`. Copy it to `.env`, fill in credentials, and replace or remove example collection entries before running. An optional first argument selects a different output file.
+Copy the generated `appsettings.sample.json` to `appsettings.json` in the repository root and fill in your settings. Set `Database.ConnectionString` to `Data Source=/app/data/furbot.db` to store the database on the Docker volume.
 
 Build and start the container from the repository root:
 
 ```bash
-docker build -t furbot .; docker run --rm --user root --mount source=furbot-data,target=/app/data --entrypoint chown furbot app:app /app/data; docker run -d --name furbot --restart unless-stopped --env-file .env --env "Database__ConnectionString=Data Source=/app/data/furbot.db" --mount source=furbot-logs,target=/app/logs --mount source=furbot-data,target=/app/data furbot
+docker build -t furbot .; docker run --rm --user root --mount source=furbot-data,target=/app/data --entrypoint chown furbot app:app /app/data; docker run -d --name furbot --restart unless-stopped --mount "type=bind,source=$PWD/appsettings.json,target=/app/appsettings.json,readonly" --mount source=furbot-logs,target=/app/logs --mount source=furbot-data,target=/app/data furbot
 ```
 
 ### Updating an existing deployment
@@ -54,7 +61,7 @@ docker build -t furbot .; docker run --rm --user root --mount source=furbot-data
 After `git pull`, run from the repository root:
 
 ```bash
-docker build -t furbot .; docker stop furbot; docker rm furbot; docker run --rm --user root --mount source=furbot-data,target=/app/data --entrypoint chown furbot app:app /app/data; docker run -d --name furbot --restart unless-stopped --env-file .env --env "Database__ConnectionString=Data Source=/app/data/furbot.db" --mount source=furbot-logs,target=/app/logs --mount source=furbot-data,target=/app/data furbot
+docker build -t furbot .; docker stop furbot; docker rm furbot; docker run --rm --user root --mount source=furbot-data,target=/app/data --entrypoint chown furbot app:app /app/data; docker run -d --name furbot --restart unless-stopped --mount "type=bind,source=$PWD/appsettings.json,target=/app/appsettings.json,readonly" --mount source=furbot-logs,target=/app/logs --mount source=furbot-data,target=/app/data furbot
 ```
 
 ## ⚖️ Licensing

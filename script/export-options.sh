@@ -3,7 +3,7 @@ set -euo pipefail
 
 # Run from any directory. Requires Bash and the .NET 10 SDK.
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-output="${1:-$root/sample.env}"
+output="${1:-$root/appsettings.sample.json}"
 temporary="$(mktemp -d)"
 trap 'rm -rf -- "$temporary"' EXIT
 
@@ -59,11 +59,12 @@ cat > "$temporary/Export.csproj" <<'PROJECT'
 PROJECT
 
 cat > "$temporary/Program.cs" <<'CSHARP'
-using System.Collections;
-using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
-using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 
 var paths = File.ReadAllLines(args[0]).Select(p => p.Trim()).Where(p => p.Length > 0)
     .Select(Path.GetFullPath).Distinct().Order().ToArray();
@@ -79,7 +80,23 @@ AssemblyLoadContext.Default.Resolving += (_, name) =>
     return null;
 };
 
-var entries = new SortedDictionary<string, (string Type, string Value)>(StringComparer.Ordinal);
+var resolver = new DefaultJsonTypeInfoResolver();
+resolver.Modifiers.Add(info =>
+{
+    for (var i = info.Properties.Count - 1; i >= 0; i--)
+    {
+        if (info.Properties[i].AttributeProvider is not PropertyInfo property ||
+            property.GetMethod?.IsPublic != true || property.SetMethod?.IsPublic != true)
+            info.Properties.RemoveAt(i);
+    }
+});
+var jsonOptions = new JsonSerializerOptions
+{
+    WriteIndented = true,
+    TypeInfoResolver = resolver,
+    Converters = { new JsonStringEnumConverter() }
+};
+var sections = new JsonObject(new JsonNodeOptions { PropertyNameCaseInsensitive = true });
 foreach (var path in paths)
 {
     var assembly = AssemblyLoadContext.Default.LoadFromAssemblyPath(path);
@@ -92,67 +109,25 @@ foreach (var path in paths)
         var name = (string?)section.GetRawConstantValue();
         if (string.IsNullOrWhiteSpace(name))
             throw new InvalidOperationException($"Empty configuration section on {type.FullName}.");
-        Walk(type, Create(type), name.Replace(":", "__"), new HashSet<Type>());
-    }
-}
-
-if (entries.Count == 0)
-    throw new InvalidOperationException("No configuration options were found in the built assemblies.");
-using var writer = new StreamWriter(args[1], false, new UTF8Encoding(false));
-writer.NewLine = "\n";
-foreach (var (key, entry) in entries)
-{
-    writer.WriteLine($"# {entry.Type}");
-    writer.WriteLine($"{key}={entry.Value}");
-}
-
-object? Create(Type type) => type.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic |
-    BindingFlags.Instance, null, Type.EmptyTypes, null) is { } constructor
-    ? constructor.Invoke(null) : null;
-
-void Walk(Type type, object? value, string key, HashSet<Type> parents)
-{
-    var actual = Nullable.GetUnderlyingType(type) ?? type;
-    if (actual == typeof(string) || actual.IsPrimitive || actual.IsEnum || actual == typeof(decimal) ||
-        actual == typeof(TimeSpan) || actual == typeof(DateTime) || actual == typeof(DateTimeOffset) ||
-        actual == typeof(Guid) || actual == typeof(Uri))
-    {
-        var text = value is null ? "" : Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
-        if (value is bool boolean) text = boolean ? "true" : "false";
-        if (text.Contains('\r') || text.Contains('\n'))
-            throw new InvalidOperationException($"Multiline default cannot be represented in an env file: {key}");
-        if (!entries.TryAdd(key, (type.ToString(), text)))
-            throw new InvalidOperationException($"Duplicate configuration key: {key}");
-        return;
-    }
-    if (!parents.Add(actual))
-        throw new InvalidOperationException($"Recursive options type at {key}: {actual}");
-    try
-    {
-        var enumerable = actual.GetInterfaces().Append(actual)
-            .FirstOrDefault(t => t.IsGenericType && t.GetGenericTypeDefinition() == typeof(IEnumerable<>));
-        if (enumerable is not null)
+        var parent = sections;
+        var parts = name.Split(':');
+        foreach (var part in parts[..^1])
         {
-            var element = enumerable.GetGenericArguments()[0];
-            var items = (value as IEnumerable)?.Cast<object?>().ToArray() ?? [];
-            // Include an example index even when the default collection is empty.
-            if (items.Length == 0) items = [element.IsValueType ? Activator.CreateInstance(element) : Create(element)];
-            for (var i = 0; i < items.Length; i++)
-                Walk(element, items[i], $"{key}__{i}", parents);
-            return;
+            parent[part] ??= new JsonObject(sections.Options);
+            parent = parent[part] as JsonObject
+                ?? throw new InvalidOperationException($"Conflicting configuration section: {name}");
         }
-        value ??= Create(actual);
-        foreach (var property in actual.GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                     .Where(p => p.GetIndexParameters().Length == 0 && p.GetMethod?.IsPublic == true &&
-                         p.SetMethod?.IsPublic == true).OrderBy(p => p.Name, StringComparer.Ordinal))
-            Walk(property.PropertyType, value is null ? null : property.GetValue(value),
-                $"{key}__{property.Name}", parents);
+        var defaults = Activator.CreateInstance(type, nonPublic: true);
+        parent.Add(parts[^1], JsonSerializer.SerializeToNode(defaults, type, jsonOptions));
     }
-    finally { parents.Remove(actual); }
 }
+
+if (sections.Count == 0)
+    throw new InvalidOperationException("No configuration options were found in the built assemblies.");
+File.WriteAllText(args[1], sections.ToJsonString(jsonOptions) + "\n");
 CSHARP
 
 dotnet build "$temporary/Export.csproj" --configuration Release --nologo --verbosity quiet >&2
-dotnet "$temporary/bin/Release/net10.0/Export.dll" "$temporary/assemblies.txt" "$temporary/sample.env"
-cp -- "$temporary/sample.env" "$output"
+dotnet "$temporary/bin/Release/net10.0/Export.dll" "$temporary/assemblies.txt" "$temporary/appsettings.sample.json"
+cp -- "$temporary/appsettings.sample.json" "$output"
 printf 'Generated %s\n' "$output"
