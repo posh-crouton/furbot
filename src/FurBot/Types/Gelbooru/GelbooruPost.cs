@@ -6,6 +6,8 @@ internal sealed class GelbooruPost
 {
     [JsonPropertyName("id")] public int Id { get; set; }
 
+    [JsonPropertyName("created_at")] public DateTimeOffset CreatedAt { get; set; }
+
     [JsonPropertyName("file")] public GelbooruPostFile File { get; set; } = new();
 
     [JsonIgnore] public byte[] Md5 => File.Md5;

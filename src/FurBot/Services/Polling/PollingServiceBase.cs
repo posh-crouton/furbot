@@ -24,12 +24,18 @@ internal abstract class PollingServiceBase : BackgroundService
     {
         while (!stoppingToken.IsCancellationRequested)
         {
+            DateTimeOffset cutoff = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(_options.CurrentValue.IntervalMs);
             Dictionary<ulong, IEnumerable<Post>> posts = await PollAsync(stoppingToken);
 
             foreach (KeyValuePair<ulong, IEnumerable<Post>> kvp in posts)
             {
                 foreach (Post post in kvp.Value)
                 {
+                    if (post.CreatedAt < cutoff)
+                    {
+                        continue;
+                    }
+
                     _messenger.Send(new PostPublishedMessage { Post = post, ChannelId = kvp.Key });
                 }
             }

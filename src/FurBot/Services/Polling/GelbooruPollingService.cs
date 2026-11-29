@@ -61,6 +61,7 @@ internal sealed class GelbooruPollingService : PollingServiceBase
 
             results.Add(new Post
             {
+                CreatedAt = post.CreatedAt,
                 Title = $"By {string.Join(", ", post.Tags.Artist)}",
                 ImageUri = post.File.Url ?? string.Empty,
                 SourceWebsiteName = _gelbooruOptions.CurrentValue.InstanceName,
