@@ -1,3 +1,4 @@
+using System.Reflection;
 using CommunityToolkit.Mvvm.Messaging;
 using Discord;
 using Discord.WebSocket;
@@ -12,6 +13,8 @@ namespace FurBot.Services;
 
 internal sealed class DiscordService : IDiscordService
 {
+    private static readonly string EmbedFooter = GetEmbedFooter();
+
     private readonly IOptionsMonitor<DiscordOptions> _options;
     private readonly DiscordSocketClient _client;
     private readonly ILogger<DiscordService> _logger;
@@ -100,10 +103,28 @@ internal sealed class DiscordService : IDiscordService
             .WithImageUrl(post.ImageUri)
             .WithCurrentTimestamp()
             .WithUrl(post.PostUri)
+            .WithFooter(EmbedFooter)
             .Build();
 
         await messageChannel.SendMessageAsync(embed: embed);
         _logger.LogInformation("Sent post {imageUri} to channel {channelId}", post.ImageUri, channelId);
+    }
+
+    private static string GetEmbedFooter()
+    {
+        var assembly = Assembly.GetEntryAssembly() ?? typeof(DiscordService).Assembly;
+        var version = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version!.ToString();
+        var revision = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "SourceRevisionId")?.Value;
+
+        if (revision is { Length: > 7 } && version.EndsWith(revision, StringComparison.Ordinal))
+        {
+            var versionLength = version.Length - revision.Length;
+            return version[..(versionLength + 7)] + "...";
+        }
+
+        return version;
     }
 }
 
