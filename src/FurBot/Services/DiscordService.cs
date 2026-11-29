@@ -88,13 +88,36 @@ internal sealed class DiscordService : IDiscordService
         }
     }
 
-    private async Task SendPostToChannel(Post post, ulong channelId)
+    public async void Receive(PollingFailedMessage message)
     {
-        IChannel? channel = await _client.GetChannelAsync(channelId);
+        try
+        {
+            if (await GetMessageChannelAsync(message.ChannelId) is { } channel)
+            {
+                await channel.SendMessageAsync("\U0001F44E");
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to send polling failure notification to channel {ChannelId}", message.ChannelId);
+        }
+    }
 
-        if (channel is not IMessageChannel messageChannel)
+    private async Task<IMessageChannel?> GetMessageChannelAsync(ulong channelId)
+    {
+        var channel = await _client.GetChannelAsync(channelId) as IMessageChannel;
+        if (channel is null)
         {
             _logger.LogWarning("{channelId} did not resolve to a valid message channel", channelId);
+        }
+
+        return channel;
+    }
+
+    private async Task SendPostToChannel(Post post, ulong channelId)
+    {
+        if (await GetMessageChannelAsync(channelId) is not { } messageChannel)
+        {
             return;
         }
 
@@ -128,4 +151,4 @@ internal sealed class DiscordService : IDiscordService
     }
 }
 
-internal interface IDiscordService : IHostedService, IRecipient<PostPublishedMessage>;
+internal interface IDiscordService : IHostedService, IRecipient<PostPublishedMessage>, IRecipient<PollingFailedMessage>;

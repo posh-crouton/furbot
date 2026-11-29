@@ -6,6 +6,7 @@ using FurBot.Database.Entities;
 using FurBot.Types.Gelbooru;
 using FurBot.Types.Polling;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace FurBot.Services.Polling;
@@ -15,17 +16,20 @@ internal sealed class GelbooruPollingService : PollingServiceBase
     private readonly IOptionsMonitor<GelbooruOptions> _gelbooruOptions;
     private readonly IGelbooruClient _gelbooruClient;
     private readonly IFurbotContext _dbContext;
+    private readonly ILogger<GelbooruPollingService> _logger;
 
     public GelbooruPollingService(IMessenger messenger,
         IOptionsMonitor<PollingServiceOptions> options,
         IOptionsMonitor<GelbooruOptions> gelbooruOptions,
         IGelbooruClient gelbooruClient,
-        IFurbotContext dbContext)
+        IFurbotContext dbContext,
+        ILogger<GelbooruPollingService> logger)
         : base(messenger, options)
     {
         _gelbooruOptions = gelbooruOptions;
         _gelbooruClient = gelbooruClient;
         _dbContext = dbContext;
+        _logger = logger;
     }
 
     protected override async Task<Dictionary<ulong, IEnumerable<Post>>> PollAsync(CancellationToken ct = default)
@@ -33,24 +37,37 @@ internal sealed class GelbooruPollingService : PollingServiceBase
         _gelbooruClient.Init();
 
         Dictionary<ulong, string> queries = _gelbooruOptions.CurrentValue.Queries;
-        List<IGrouping<string, KeyValuePair<ulong, string>>> groups = queries.GroupBy(x => x.Value).ToList();
+        var results = new Dictionary<ulong, IEnumerable<Post>>();
+        var tasks = queries.GroupBy(x => x.Value, x => x.Key).Select(async group =>
+        {
+            try
+            {
+                var posts = await _gelbooruClient.GetPostsAsync(group.Key, _gelbooruOptions.CurrentValue.PostLimit, ct);
+                return (Channels: group, Posts: posts);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                _logger.LogWarning(ex, "Polling failed for query {Query}", group.Key);
+                PublishPollingFailures(group);
 
-        IEnumerable<Task<(string Query, IEnumerable<Post> Posts)>> tasks = groups.Select(async group =>
-            (Query: group.Key, Posts: await GetPostsForQueryAsync(group.Key, ct)));
+                return (Channels: group, Posts: (IEnumerable<GelbooruPost>)[]);
+            }
+        });
 
-        (string Query, IEnumerable<Post> Posts)[] results = await Task.WhenAll(tasks);
+        foreach (var (channels, posts) in await Task.WhenAll(tasks))
+        {
+            IEnumerable<Post> channelPosts = await ProcessPostsAsync(posts, ct);
+            foreach (ulong channelId in channels)
+            {
+                results.Add(channelId, channelPosts);
+            }
+        }
 
-        Dictionary<string, IEnumerable<Post>> resultsByQuery = results.ToDictionary(x => x.Query, x => x.Posts);
-
-        return queries.ToDictionary(x => x.Key, x => resultsByQuery[x.Value]);
+        return results;
     }
 
-    private async Task<IEnumerable<Post>> GetPostsForQueryAsync(string query, CancellationToken ct = default)
+    private async Task<IEnumerable<Post>> ProcessPostsAsync(IEnumerable<GelbooruPost> posts, CancellationToken ct)
     {
-        IEnumerable<GelbooruPost> posts = await _gelbooruClient.GetPostsAsync(query,
-            _gelbooruOptions.CurrentValue.PostLimit,
-            ct);
-
         var results = new List<Post>();
         foreach (GelbooruPost post in posts)
         {

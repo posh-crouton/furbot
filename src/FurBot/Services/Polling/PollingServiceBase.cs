@@ -20,6 +20,14 @@ internal abstract class PollingServiceBase : BackgroundService
 
     protected abstract Task<Dictionary<ulong, IEnumerable<Post>>> PollAsync(CancellationToken ct = default);
 
+    protected void PublishPollingFailures(IEnumerable<ulong> channelIds)
+    {
+        foreach (ulong channelId in channelIds)
+        {
+            _messenger.Send(new PollingFailedMessage { ChannelId = channelId });
+        }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
