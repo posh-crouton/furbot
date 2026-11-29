@@ -18,16 +18,20 @@ internal abstract class PollingServiceBase : BackgroundService
         _options = options;
     }
 
-    protected abstract Task<IEnumerable<Post>> PollAsync(CancellationToken ct = default);
+    protected abstract Task<Dictionary<ulong, IEnumerable<Post>>> PollAsync(CancellationToken ct = default);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            IEnumerable<Post> posts = await PollAsync(stoppingToken);
-            foreach (Post post in posts)
+            Dictionary<ulong, IEnumerable<Post>> posts = await PollAsync(stoppingToken);
+
+            foreach (KeyValuePair<ulong, IEnumerable<Post>> kvp in posts)
             {
-                _messenger.Send(new PostPublishedMessage { Post = post });
+                foreach (Post post in kvp.Value)
+                {
+                    _messenger.Send(new PostPublishedMessage { Post = post, ChannelId = kvp.Key });
+                }
             }
 
             await Task.Delay(_options.CurrentValue.IntervalMs, stoppingToken);

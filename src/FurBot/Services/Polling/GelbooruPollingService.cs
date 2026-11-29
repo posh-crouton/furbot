@@ -28,11 +28,26 @@ internal sealed class GelbooruPollingService : PollingServiceBase
         _dbContext = dbContext;
     }
 
-    protected override async Task<IEnumerable<Post>> PollAsync(CancellationToken ct = default)
+    protected override async Task<Dictionary<ulong, IEnumerable<Post>>> PollAsync(CancellationToken ct = default)
     {
         _gelbooruClient.Init();
 
-        IEnumerable<GelbooruPost> posts = await _gelbooruClient.GetPostsAsync(_gelbooruOptions.CurrentValue.Query,
+        Dictionary<ulong, string> queries = _gelbooruOptions.CurrentValue.Queries;
+        List<IGrouping<string, KeyValuePair<ulong, string>>> groups = queries.GroupBy(x => x.Value).ToList();
+
+        IEnumerable<Task<(string Query, IEnumerable<Post> Posts)>> tasks = groups.Select(async group =>
+            (Query: group.Key, Posts: await GetPostsForQueryAsync(group.Key, ct)));
+
+        (string Query, IEnumerable<Post> Posts)[] results = await Task.WhenAll(tasks);
+
+        Dictionary<string, IEnumerable<Post>> resultsByQuery = results.ToDictionary(x => x.Query, x => x.Posts);
+
+        return queries.ToDictionary(x => x.Key, x => resultsByQuery[x.Value]);
+    }
+
+    private async Task<IEnumerable<Post>> GetPostsForQueryAsync(string query, CancellationToken ct = default)
+    {
+        IEnumerable<GelbooruPost> posts = await _gelbooruClient.GetPostsAsync(query,
             _gelbooruOptions.CurrentValue.PostLimit,
             ct);
 

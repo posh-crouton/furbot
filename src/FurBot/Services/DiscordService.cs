@@ -77,10 +77,7 @@ internal sealed class DiscordService : IDiscordService
     {
         try
         {
-            IEnumerable<Task> tasks =
-                _options.Value.ChannelIds.Select(channelId => SendPostToChannel(message.Post, channelId));
-
-            await Task.WhenAll(tasks);
+            await SendPostToChannel(message.Post, message.ChannelId);
         }
         catch (Exception ex)
         {
