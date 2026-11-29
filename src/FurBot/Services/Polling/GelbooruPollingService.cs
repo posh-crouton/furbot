@@ -57,9 +57,10 @@ internal sealed class GelbooruPollingService : PollingServiceBase
         foreach (var (channels, posts) in await Task.WhenAll(tasks))
         {
             IEnumerable<Post> channelPosts = await ProcessPostsAsync(posts, ct);
+            Post[] channelPostsArray = channelPosts.ToArray();
             foreach (ulong channelId in channels)
             {
-                results.Add(channelId, channelPosts);
+                results.Add(channelId, channelPostsArray);
             }
         }
 
