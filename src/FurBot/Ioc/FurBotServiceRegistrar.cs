@@ -34,7 +34,7 @@ internal static class FurBotServiceRegistrar
             builder.Configuration.GetSection(FurBotContextOptions.ConfigurationSectionName));
         builder.Services.AddDbContext<FurBotContext>((services, options) =>
         {
-            var database = services.GetRequiredService<IOptions<FurBotContextOptions>>().Value;
+            var database = services.GetRequiredService<IOptionsMonitor<FurBotContextOptions>>().CurrentValue;
             switch (database.Provider)
             {
                 case DatabaseProvider.Sqlite:

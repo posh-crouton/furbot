@@ -12,12 +12,12 @@ namespace FurBot.Clients;
 internal sealed class GelbooruClient : IGelbooruClient
 {
     private readonly HttpClient _httpClient;
-    private readonly IOptions<GelbooruOptions> _options;
+    private readonly IOptionsMonitor<GelbooruOptions> _options;
     private readonly ILogger<GelbooruClient> _logger;
 
     private bool _initialised;
 
-    public GelbooruClient(HttpClient httpClient, IOptions<GelbooruOptions> options, ILogger<GelbooruClient> logger)
+    public GelbooruClient(HttpClient httpClient, IOptionsMonitor<GelbooruOptions> options, ILogger<GelbooruClient> logger)
     {
         _httpClient = httpClient;
         _options = options;
@@ -31,27 +31,28 @@ internal sealed class GelbooruClient : IGelbooruClient
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(_options.Value.ContactInfo))
+        GelbooruOptions options = _options.CurrentValue;
+        if (string.IsNullOrWhiteSpace(options.ContactInfo))
         {
-            throw new InvalidOperationException($"{nameof(_options.Value.ContactInfo)} is required (API policy)");
+            throw new InvalidOperationException($"{nameof(options.ContactInfo)} is required (API policy)");
         }
 
-        if (string.IsNullOrWhiteSpace(_options.Value.Username))
+        if (string.IsNullOrWhiteSpace(options.Username))
         {
-            throw new InvalidOperationException($"{nameof(_options.Value.Username)} is required (API policy)");
+            throw new InvalidOperationException($"{nameof(options.Username)} is required (API policy)");
         }
 
-        if (string.IsNullOrWhiteSpace(_options.Value.ApiKey))
+        if (string.IsNullOrWhiteSpace(options.ApiKey))
         {
-            throw new InvalidOperationException($"{nameof(_options.Value.ApiKey)} is required (API policy)");
+            throw new InvalidOperationException($"{nameof(options.ApiKey)} is required (API policy)");
         }
 
-        _httpClient.BaseAddress = new Uri(_options.Value.InstanceUri);
+        _httpClient.BaseAddress = new Uri(options.InstanceUri);
         _httpClient.DefaultRequestHeaders.Clear();
         _httpClient.DefaultRequestHeaders.Add("User-Agent",
-            $"FurBot (github.com/posh-crouton/FurBot; contact: {_options.Value.ContactInfo})");
+            $"FurBot (github.com/posh-crouton/FurBot; contact: {options.ContactInfo})");
 
-        string credentials = Convert.ToBase64String( Encoding.UTF8.GetBytes($"{_options.Value.Username}:{_options.Value.ApiKey}") );
+        string credentials = Convert.ToBase64String(Encoding.UTF8.GetBytes($"{options.Username}:{options.ApiKey}"));
         _httpClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Basic", credentials);
 
         _initialised = true;

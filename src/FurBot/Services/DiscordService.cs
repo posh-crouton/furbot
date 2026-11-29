@@ -12,12 +12,12 @@ namespace FurBot.Services;
 
 internal sealed class DiscordService : IDiscordService
 {
-    private readonly IOptions<DiscordOptions> _options;
+    private readonly IOptionsMonitor<DiscordOptions> _options;
     private readonly DiscordSocketClient _client;
     private readonly ILogger<DiscordService> _logger;
     private readonly IMessenger _messenger;
 
-    public DiscordService(IOptions<DiscordOptions> options,
+    public DiscordService(IOptionsMonitor<DiscordOptions> options,
         DiscordSocketClient client,
         ILogger<DiscordService> logger,
         IMessenger messenger)
@@ -36,7 +36,7 @@ internal sealed class DiscordService : IDiscordService
         _client.Connected += OnClientConnected;
         _client.Log += OnClientLog;
 
-        await _client.LoginAsync(TokenType.Bot, _options.Value.Token);
+        await _client.LoginAsync(TokenType.Bot, _options.CurrentValue.Token);
         await _client.StartAsync();
     }
 
